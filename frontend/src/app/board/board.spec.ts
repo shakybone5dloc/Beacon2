@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Board } from './board';
+import { UndoToasts } from '../undo/undo-toast';
 import { anApplication } from '../applications/testing';
 import { provideRouter, Router } from '@angular/router';
 import { By } from '@angular/platform-browser';
@@ -23,7 +24,11 @@ describe('Board', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    // Each move asks for the history to offer an Undo; most tests don't care.
+    http.match((r) => r.url.endsWith('/history')).forEach((r) => r.flush([]));
+    http.verify();
+  });
 
   /** A menu item's words, without the arrow icon a forward move carries. */
   function itemLabel(item: HTMLElement): string {
@@ -620,6 +625,56 @@ describe('Board', () => {
       await fixture.whenStable();
 
       expect(el.querySelectorAll('section.column')[1].textContent).toContain('Acme');
+    });
+
+    it('offers Undo after a move and puts the card back when it is clicked', async () => {
+      const acme = anApplication({
+        id: 'a1',
+        company: 'Acme',
+        role: 'Engineer',
+        status: 'SAVED',
+        version: 3,
+        allowedTransitions: ['APPLIED', 'WITHDRAWN'],
+      });
+      const { fixture, el, lists } = await open([acme]);
+
+      drop(lists, 0, 1, acme);
+      http
+        .expectOne('/api/applications/a1/status')
+        .flush({ ...acme, status: 'APPLIED', version: 4, allowedTransitions: [] });
+      http.expectOne('/api/applications/a1/history').flush([
+        {
+          id: 1,
+          fromStatus: null,
+          toStatus: 'SAVED',
+          changedAt: '2026-10-19T12:00:00Z',
+          source: 'USER',
+          sourceEmailId: null,
+          revertsChangeId: null,
+        },
+        {
+          id: 2,
+          fromStatus: 'SAVED',
+          toStatus: 'APPLIED',
+          changedAt: '2026-10-20T12:00:00Z',
+          source: 'USER',
+          sourceEmailId: null,
+          revertsChangeId: null,
+        },
+      ]);
+      await fixture.whenStable();
+      const toasts = TestBed.inject(UndoToasts);
+      expect(toasts.offer()?.message).toBe('Moved Acme – Engineer to Applied');
+      expect(el.querySelectorAll('section.column')[1].textContent).toContain('Acme');
+
+      toasts.undo();
+      http
+        .expectOne({ method: 'POST', url: '/api/applications/a1/history/2/revert' })
+        .flush({ ...acme, version: 5 });
+      await fixture.whenStable();
+
+      expect(el.querySelectorAll('section.column')[0].textContent).toContain('Acme');
+      expect(el.querySelectorAll('section.column')[1].textContent).not.toContain('Acme');
     });
 
     it('asks how to close a card dropped on Closed when there is more than one way', async () => {

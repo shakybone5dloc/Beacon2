@@ -133,6 +133,7 @@ describe('ApplicationDetail', () => {
   });
 
   afterEach(() => {
+    http.match((r) => r.url.endsWith('/history')).forEach((r) => r.flush([]));
     http.verify();
     vi.restoreAllMocks();
     localStorage.clear();

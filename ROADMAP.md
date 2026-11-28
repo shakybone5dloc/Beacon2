@@ -95,9 +95,10 @@ Rebuilt from the .NET Beacon, then extended.
 
 ## Then: Email integration
 
-### E1. Status change source + revert (done; Undo button is BJAVA-14, stats are BJAVA-13)
+### E1. Status change source + revert (done; stats are BJAVA-13)
 - Done (BJAVA-1): `application_status_changes` has `source` (`USER`, `EMAIL`) and `source_email_id` (V29); `changeStatus` has an overload taking both; history and timeline responses carry them.
 - Done (BJAVA-2): `POST /api/applications/{id}/history/{changeId}/revert` undoes any status change, whatever its source, even when the reverse isn't a normal transition (e.g. out of `REJECTED`), but only if it's still the latest change and has a previous status (else 409; another user's application or another application's change is 404). The revert is a new `USER` history entry with `reverts_change_id` (V30; `revertsChangeId` in history and timeline responses), so reverting it again redoes the move.
+- Done (BJAVA-14): after a move on the board (buttons or drag) or the detail page, an "Undo" toast (8 seconds, `aria-live="polite"`, Ctrl/Cmd+Z unless typing in a field) calls the revert; a 409 shows a short message and refreshes. The timeline shows "Undo" on the latest status change and reads reverts as "Undid move to <status>". Only the latest change can be undone.
 - Builds on the existing history table rather than a new one.
 
 ### E2. Email ingestion

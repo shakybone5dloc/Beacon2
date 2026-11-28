@@ -1,4 +1,6 @@
-import { Component, inject, input, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ApplicationsApi } from '../applications/applications-api';
 import { DatePipe, TitleCasePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { BeaconApi } from '../api/beacon-api';
@@ -36,11 +38,28 @@ const KIND_ICONS: Record<TimelineEntry['kind'], string> = {
 export class ApplicationTimeline implements OnInit {
   private readonly api = inject(BeaconApi);
   private readonly documents = inject(DocumentsApi);
+  private readonly applications = inject(ApplicationsApi);
 
   readonly applicationId = input.required<string>();
 
   protected readonly entries = signal<TimelineEntry[] | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly undoError = signal<string | null>(null);
+
+  /** The page should reload the application: an undo ran, or failed because it changed. */
+  readonly changed = output<void>();
+
+  /** The newest status change, if it has a previous status: the only one that can be undone. */
+  protected readonly undoable = computed<number | null>(() => {
+    const changes = (this.entries() ?? [])
+      .map((e) => e.statusChange)
+      .filter((c): c is api.StatusChangeResponse => !!c);
+    const latest = changes.reduce<api.StatusChangeResponse | null>(
+      (l, c) => (!l || c.id > l.id ? c : l),
+      null,
+    );
+    return latest && latest.fromStatus ? latest.id : null;
+  });
 
   protected readonly channelLabels = CHANNEL_LABELS;
   protected readonly kindLabels = KIND_LABELS;
@@ -60,6 +79,31 @@ export class ApplicationTimeline implements OnInit {
         this.entries.set(entries);
       },
       error: () => this.error.set('Could not load the timeline.'),
+    });
+  }
+
+  /** "Undid move to Rejected": the status the reverted change had moved to. */
+  protected undidStatus(change: api.StatusChangeResponse): string | null {
+    const reverted = this.entries()?.find((e) => e.statusChange?.id === change.revertsChangeId);
+    return reverted?.statusChange?.toStatus ?? null;
+  }
+
+  protected undo(changeId: number): void {
+    this.undoError.set(null);
+    this.applications.revertStatusChange(this.applicationId(), changeId).subscribe({
+      next: () => {
+        this.reload();
+        this.changed.emit();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.undoError.set(
+          err.status === 409 || err.status === 404
+            ? 'Could not undo: the application changed since. It has been refreshed.'
+            : 'Could not undo the move. Try again.',
+        );
+        this.reload();
+        this.changed.emit();
+      },
     });
   }
 

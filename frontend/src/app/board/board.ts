@@ -4,7 +4,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
 import { CdkMenu, CdkMenuItem, CdkMenuTrigger } from '@angular/cdk/menu';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize, Observable } from 'rxjs';
+import { UndoToasts } from '../undo/undo-toast';
 import { ApplicationsApi } from '../applications/applications-api';
 import {
   ApplicationResponse,
@@ -84,6 +86,7 @@ export class Board implements OnInit {
   private readonly api = inject(ApplicationsApi);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly undo = inject(UndoToasts);
   protected readonly employerLabel = employerLabel;
   protected readonly verdict = verdict;
   protected readonly archiveAfterDays = ARCHIVE_AFTER_DAYS;
@@ -172,6 +175,16 @@ export class Board implements OnInit {
       .filter((card) => card.attention?.needsAttention)
       .sort(byUrgency),
   );
+
+  constructor() {
+    this.undo.reverted.pipe(takeUntilDestroyed()).subscribe((updated) => {
+      this.now.set(new Date());
+      this.applications.update(
+        (list) => list?.map((a) => (a.id === updated.id ? updated : a)) ?? list,
+      );
+    });
+    this.undo.stale.pipe(takeUntilDestroyed()).subscribe(() => this.load());
+  }
 
   ngOnInit(): void {
     const params = this.route.snapshot.queryParamMap;
@@ -272,14 +285,20 @@ export class Board implements OnInit {
   }
 
   protected move(app: ApplicationResponse, target: ApplicationStatus): void {
-    this.write(this.api.changeStatus(app.id, target, app.version), 'move');
+    this.write(this.api.changeStatus(app.id, target, app.version), 'move', (updated) =>
+      this.undo.offerFor(updated),
+    );
   }
 
   protected completeFollowUp(app: ApplicationResponse): void {
     this.write(this.api.scheduleFollowUp(app.id, null, app.version), 'update');
   }
 
-  private write(request: Observable<ApplicationResponse>, verb: string): void {
+  private write(
+    request: Observable<ApplicationResponse>,
+    verb: string,
+    afterSuccess?: (updated: ApplicationResponse) => void,
+  ): void {
     this.busy.set(true);
     this.notice.set(null);
 
@@ -287,6 +306,7 @@ export class Board implements OnInit {
       next: (updated) => {
         this.now.set(new Date());
         this.applications.update((list) => list!.map((a) => (a.id === updated.id ? updated : a)));
+        afterSuccess?.(updated);
       },
       error: (err: HttpErrorResponse) => {
         if (err.status === 409) {

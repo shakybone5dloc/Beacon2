@@ -1,5 +1,9 @@
 <h2>Timeline</h2>
 
+@if (undoError(); as message) {
+  <p class="notice undo-error m-0 mb-space-sm" role="status">{{ message }}</p>
+}
+
 @if (error(); as message) {
   <p class="notice m-0">{{ message }}</p>
 } @else if (entries(); as list) {
@@ -16,7 +20,13 @@
             @switch (e.kind) {
               @case ('STATUS_CHANGE') {
                 @if (e.statusChange; as s) {
-                  @if (s.fromStatus) {
+                  @if (s.revertsChangeId != null) {
+                    @if (undidStatus(s); as undone) {
+                      Undid move to <strong>{{ undone | titlecase }}</strong>
+                    } @else {
+                      Undid a move
+                    }
+                  } @else if (s.fromStatus) {
                     Moved to <strong>{{ s.toStatus | titlecase }}</strong>
                   } @else {
                     Added as <strong>{{ s.toStatus | titlecase }}</strong>
@@ -69,6 +79,15 @@
               [class.pill-red]="o === 'DID_NOT_PASS'"
               >{{ outcomeLabels[o] }}</span
             >
+          }
+          @if (e.statusChange?.id === undoable()) {
+            <button
+              type="button"
+              class="undo-entry cursor-pointer border-0 bg-transparent p-0 font-sans text-body-sm font-semibold text-primary underline"
+              (click)="undo(e.statusChange!.id)"
+            >
+              Undo
+            </button>
           }
           <time class="text-body-sm text-on-surface-variant" [attr.datetime]="e.at">{{
             e.at | date: 'medium'

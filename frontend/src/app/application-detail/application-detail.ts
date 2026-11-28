@@ -9,6 +9,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { DatePipe, TitleCasePipe } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { finalize, Observable } from 'rxjs';
@@ -31,6 +32,7 @@ import { ApplicationInterviews } from '../interviews/application-interviews';
 import { PossibleDuplicates } from '../contacts/possible-duplicates';
 import { PostingPanel } from '../posting-view/posting-panel';
 import { ApplicationTimeline } from '../timeline/application-timeline';
+import { UndoToasts } from '../undo/undo-toast';
 import { CoverLetterDrafter } from '../documents/cover-letter-drafter';
 import { ApplicationFit } from '../fit/application-fit';
 import { ApplicationResume } from '../tailoring/application-resume';
@@ -65,6 +67,7 @@ export class ApplicationDetail {
   protected readonly employmentTypeLabels = EMPLOYMENT_TYPE_LABELS;
   private readonly router = inject(Router);
   private readonly documentsApi = inject(DocumentsApi);
+  private readonly undo = inject(UndoToasts);
 
   /** Bound from the `:id` route param. */
   readonly id = input.required<string>();
@@ -119,6 +122,12 @@ export class ApplicationDetail {
       this.id();
       untracked(() => this.load());
     });
+    this.undo.reverted.pipe(takeUntilDestroyed()).subscribe((app) => {
+      if (app.id === this.id()) this.onReverted(app);
+    });
+    this.undo.stale.pipe(takeUntilDestroyed()).subscribe((id) => {
+      if (id === this.id()) this.refresh();
+    });
   }
 
   protected togglePanel(): void {
@@ -132,9 +141,22 @@ export class ApplicationDetail {
   }
 
   protected move(app: ApplicationResponse, target: ApplicationStatus): void {
-    this.write(this.api.changeStatus(app.id, target, app.version), 'move', () =>
-      this.timeline()?.reload(),
-    );
+    this.write(this.api.changeStatus(app.id, target, app.version), 'move', (updated) => {
+      this.timeline()?.reload();
+      this.undo.offerFor(updated);
+    });
+  }
+
+  /** The card is back where it was: show it and the new timeline entry. */
+  protected onReverted(app: ApplicationResponse): void {
+    this.application.set(app);
+    this.timeline()?.reload();
+  }
+
+  /** The timeline's own Undo ran, or failed because the application changed since. */
+  protected refresh(): void {
+    this.load();
+    this.timeline()?.reload();
   }
 
   /** A captured posting may have filled in the job description, which also bumps the version. */
@@ -155,7 +177,7 @@ export class ApplicationDetail {
   private write(
     request: Observable<ApplicationResponse>,
     verb: string,
-    afterSuccess?: () => void,
+    afterSuccess?: (updated: ApplicationResponse) => void,
   ): void {
     this.busy.set(true);
     this.notice.set(null);
@@ -163,7 +185,7 @@ export class ApplicationDetail {
     request.pipe(finalize(() => this.busy.set(false))).subscribe({
       next: (updated) => {
         this.application.set(updated);
-        afterSuccess?.();
+        afterSuccess?.(updated);
       },
       error: (err: HttpErrorResponse) => {
         if (err.status === 409) {

@@ -235,6 +235,7 @@
         <app-application-timeline
           class="card mt-space-lg block p-space-lg [&_h2]:mt-0"
           [applicationId]="app.id"
+          (changed)="refresh()"
         />
 
         <div class="buttons mt-space-lg">

@@ -93,13 +93,29 @@ const entries: TimelineEntry[] = [
     ...empty,
     kind: 'STATUS_CHANGE',
     at: '2026-10-20T12:00:00Z',
-    statusChange: { id: 2, fromStatus: 'SAVED', toStatus: 'APPLIED', changedAt: '2026-10-20T12:00:00Z', source: 'USER', sourceEmailId: null, revertsChangeId: null },
+    statusChange: {
+      id: 2,
+      fromStatus: 'SAVED',
+      toStatus: 'APPLIED',
+      changedAt: '2026-10-20T12:00:00Z',
+      source: 'USER',
+      sourceEmailId: null,
+      revertsChangeId: null,
+    },
   },
   {
     ...empty,
     kind: 'STATUS_CHANGE',
     at: '2026-10-19T12:00:00Z',
-    statusChange: { id: 1, fromStatus: null, toStatus: 'SAVED', changedAt: '2026-10-19T12:00:00Z', source: 'USER', sourceEmailId: null, revertsChangeId: null },
+    statusChange: {
+      id: 1,
+      fromStatus: null,
+      toStatus: 'SAVED',
+      changedAt: '2026-10-19T12:00:00Z',
+      source: 'USER',
+      sourceEmailId: null,
+      revertsChangeId: null,
+    },
   },
 ];
 
@@ -173,5 +189,68 @@ describe('ApplicationTimeline', () => {
     const { el } = await open('error');
 
     expect(el.textContent).toContain('Could not load the timeline.');
+  });
+
+  describe('undo', () => {
+    const change = (id: number, from: string | null, to: string, reverts: number | null = null) =>
+      ({
+        ...empty,
+        kind: 'STATUS_CHANGE',
+        at: `2026-10-2${id}T12:00:00Z`,
+        statusChange: {
+          id,
+          fromStatus: from,
+          toStatus: to,
+          changedAt: '2026-10-20T12:00:00Z',
+          source: 'USER',
+          sourceEmailId: null,
+          revertsChangeId: reverts,
+        },
+      }) as TimelineEntry;
+
+    it('offers Undo only on the latest status change and reverts it', async () => {
+      const { fixture, el } = await open([
+        change(3, 'APPLIED', 'REJECTED'),
+        change(2, 'SAVED', 'APPLIED'),
+      ]);
+      const buttons = el.querySelectorAll<HTMLButtonElement>('.undo-entry');
+      expect(buttons.length).toBe(1);
+      expect(el.querySelector('.timeline li')!.contains(buttons[0])).toBe(true);
+
+      let changed = 0;
+      fixture.componentInstance.changed.subscribe(() => changed++);
+      buttons[0].click();
+      http.expectOne({ method: 'POST', url: '/api/applications/a1/history/3/revert' }).flush({});
+      http.expectOne('/api/applications/a1/timeline').flush([]);
+      expect(changed).toBe(1);
+    });
+
+    it('words a revert as "Undid move to ..." and offers Undo again to redo it', async () => {
+      const { el } = await open([
+        change(4, 'REJECTED', 'APPLIED', 3),
+        change(3, 'APPLIED', 'REJECTED'),
+      ]);
+      expect(texts(el)[0]).toContain('Undid move to Rejected');
+      expect(el.querySelectorAll('.undo-entry').length).toBe(1);
+    });
+
+    it('does not offer Undo on the first entry', async () => {
+      const { el } = await open([change(1, null, 'SAVED')]);
+      expect(el.querySelector('.undo-entry')).toBeNull();
+    });
+
+    it('says so on a 409 and refreshes', async () => {
+      const { fixture, el } = await open([change(3, 'APPLIED', 'REJECTED')]);
+      let changed = 0;
+      fixture.componentInstance.changed.subscribe(() => changed++);
+      el.querySelector<HTMLButtonElement>('.undo-entry')!.click();
+      http
+        .expectOne('/api/applications/a1/history/3/revert')
+        .flush(null, { status: 409, statusText: 'Conflict' });
+      http.expectOne('/api/applications/a1/timeline').flush([]);
+      await fixture.whenStable();
+      expect(el.querySelector('.undo-error')?.textContent).toContain('changed since');
+      expect(changed).toBe(1);
+    });
   });
 });

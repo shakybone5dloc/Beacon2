@@ -14,6 +14,7 @@ import { AuthState } from './auth/auth-state';
 import { ConfirmEmailBanner } from './auth/confirm-email-banner';
 import { MatchesState } from './searches/matches-state';
 import { SiteState } from './site/site-state';
+import { UndoToast } from './undo/undo-toast';
 import { ThemeChoice, ThemeService } from './theme/theme';
 
 const THEME_ICONS: Record<ThemeChoice, string> = {
@@ -84,6 +85,7 @@ const PREFIX_ACTIVE = { exact: false };
   selector: 'app-root',
   imports: [
     ConfirmEmailBanner,
+    UndoToast,
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
