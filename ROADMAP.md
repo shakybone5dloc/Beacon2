@@ -254,7 +254,7 @@ One living prep document per application that moves to interviews, modeled on th
 - Built as a Resume card on the application page, under Fit. "Suggest changes with AI" takes a resume (the fit's, else the default; any library or attached resume can be picked) and returns up to 8 edits: kind (Add, Emphasize, Reword, Move, Cut), where on the resume, the change, why it helps for this posting, and wording to paste in with a Copy button. Uses the fit's matched skills and gaps when the fit was checked with the same resume.
 - Each suggestion is marked done, dismissed or reopened; asking again replaces the open and dismissed ones and keeps those done (`resume_suggestions`, V20). Metered as "Resume tailoring". The prompt never invents experience: a requirement the resume doesn't show is suggested only "if you have it", with [placeholders] for details.
 - "Sent with this application" records the resume actually sent (`job_applications.sent_resume_id`, set without bumping the application's version), and Stats' by-resume table now uses it before the fit's resume.
-- Still to do: a resume diff/preview with the accepted changes applied; suggestions on Find jobs results before saving; a nudge to record the sent resume when an application moves to Applied.
+- Still to do: a resume diff/preview with the accepted changes applied (now planned as A9); suggestions on Find jobs results before saving; a nudge to record the sent resume when an application moves to Applied.
 - Turn J2's gaps into concrete edit suggestions for one posting ("move the Spring Boot project up", "mention Testcontainers").
 - Suggestions only; the resume file is never rewritten automatically.
 
@@ -324,6 +324,32 @@ One living prep document per application that moves to interviews, modeled on th
 - **"Blanked on it" capture**: the interview's debrief (I1) gets a list for questions blanked on or remembered later. Each becomes a draft card due the next day, tagged `blanked`, in the application's deck (or the terminology deck for a term). Optionally drafts a short follow-up note ("I wanted to add to my answer on…").
 - **Experimental (last, maybe never):** bedtime cueing (targeted memory reactivation). Each studied term gets a soft sound; a bedtime mode replays that day's sounds quietly, timed for deep sleep. The evidence is real but the effect is modest, and a phone can only guess when deep sleep is. Not planned in detail.
 - Learning focus: a second structured-output prompt that grades instead of writes, adding columns to an existing table with a Flyway migration, the Web Speech API behind an Angular service with signals, a countdown and session state machine in the study screen, and normalizing and merging terms across applications.
+
+### A9. Resume review: tracked changes you accept or reject (builds on A2)
+- Why: A2's suggestions are a list to copy and paste by hand, so the tailored resume never actually gets made in Beacon. A9 applies them to the resume itself and shows them as tracked changes, one at a time, the way VS Code shows a merge conflict: each change has its own Accept / Reject links right on it. The result is a new resume file to send. Planned; nothing built yet.
+- **Order:** the editable resume (import and Word export) first, then the review view, then turning A2's suggestions into changes, then the extras.
+- **An editable resume.** Beacon keeps a structured copy of a library resume: header (name, contact lines, links), then sections (Summary, Experience, Projects, Skills, Education…), each with entries (title, organization, dates) and bullets. Text keeps its bold, italics and hyperlinks.
+  - From a PDF: PDFBox reads the text and links (already used by J1), and one AI call sorts it into the structure. A PDF has no real paragraphs, so this rebuilds the content in Beacon's clean template, not a copy of the original layout. The user checks the import side by side with the PDF and fixes it before using it.
+  - From a Word file: Apache POI reads paragraphs, styles and links directly, without AI. This also fixes J1's "Word files are unreadable".
+  - Export to `.docx` with Apache POI (one clean, ATS-friendly template to start), and to PDF through the browser's print view.
+  - Stored as `resume_versions` (JSON structure, made from which document, made for which application), so the original is never overwritten.
+- **Changes on the structure, not loose text.** "Suggest changes with AI" (A2) now also returns, for each suggestion, an exact edit: insert, replace, delete or move a bullet, entry or section, with the old and new text. Each edit points at one bullet, entry or section, so it can be shown, accepted or rejected on its own. `resume_changes`: the version, the change, its A2 suggestion (the "why"), and its state (open, accepted, rejected, edited).
+- **The review view** (`/applications/:id/resume`), built to be easy to read and move around in:
+  - The resume reads like the document: inserted words underlined in green, removed words struck through in red, compared word by word inside a bullet. A moved bullet shows a ghost where it was.
+  - On each change, a small row of links like VS Code's: **Accept** · **Reject** · **Keep both** · **Edit** · **Why?**
+    - **Keep both** only where it makes sense: a reworded bullet becomes the new bullet plus the original. Not shown for cuts or moves.
+    - **Edit** opens the new text in place to tweak before accepting.
+    - **Why?** shows A2's reason and the posting line or fit gap it answers.
+  - Each section heading gets **Accept all in section** / **Reject all in section**.
+  - A sticky top bar: "3 of 8 changes left", previous/next, a filter by kind (Add, Emphasize, Reword, Move, Cut), **Accept all** / **Reject all**, and a view switch: Changes / Original / Result.
+  - Keyboard: `n` / `p` next and previous, `a` accept, `r` reject, `b` keep both, `e` edit, `u` undo the last choice.
+  - On phones, the action links stay on the change and the top bar becomes a bottom bar.
+  - A side panel lists every change with its state, so you can jump to one or see what's still open.
+- **Finishing.** "Save as new resume" builds the result from the accepted and edited changes (open ones count as rejected after a warning), saves it as a library resume ("Resume – Acme, Senior Java Engineer") with its own profile (J1), and offers to mark it "Sent with this application" (A2). Download as `.docx` or PDF.
+- **Later:** download a `.docx` with real Word tracked changes (`w:ins` / `w:del`), for anyone who'd rather review in Word; AI rewording for one bullet on request ("make this shorter", "lead with the result"); reusing a saved version's accepted changes for a similar posting.
+- Never invents experience (A2's rule still holds): a change for something the resume doesn't show keeps its [placeholders], and the result can't be saved while any are left in accepted text.
+- Open questions: should the first export match the user's original layout as closely as possible, or is one clean template fine (recommended)? Is **Keep both** worth having beyond reworded bullets?
+- Learning focus: Apache POI for reading and writing Word files, a structured-output prompt that returns exact edits against a JSON document, a word-level diff (for example `diff-match-patch`) rendered in Angular, and keyboard-driven review state with signals.
 
 ## Then: Portfolio (public pages)
 
